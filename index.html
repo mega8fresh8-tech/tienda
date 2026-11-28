@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>[hidden]{display:none!important}img{max-width:100%}</style>
+<title>Todo en Uno</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: sala 3D negra y dorada a pantalla completa con el banner de la tienda de fondo; ficha y botones de producto abajo. */
+:root {
+  --bg: #08080a;
+  --surface: #141317;
+  --fg: #f4efe3;
+  --muted: #a79f8d;
+  --line: #3a2f12;
+  --accent: #f7b500;
+  --accent-ink: #1a1200;
+  --font-head: 'Space Grotesk', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 15px;
+  overflow: hidden;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 12px;
+  box-sizing: border-box;
+}
+#stage { position: fixed; inset: 0; z-index: 0; touch-action: none; cursor: grab; }
+#stage canvas { display: block; width: 100%; height: 100%; }
+#ui {
+  position: relative; z-index: 1; height: 100%;
+  display: flex; flex-direction: column; justify-content: space-between;
+  pointer-events: none;
+}
+#ui > * { pointer-events: auto; }
+header { display: flex; flex-direction: column; gap: 2px; pointer-events: none; text-shadow: 0 1px 6px #000; }
+header h1 { margin: 0; font: 700 1.15rem/1.1 var(--font-head); color: var(--accent); }
+header p { margin: 0; color: var(--muted); font-size: 0.8rem; }
+.bottom { display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+.bottom > * { pointer-events: auto; }
+#sheet {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;
+  max-width: 460px; width: 100%; box-sizing: border-box;
+}
+#sheet .top { display: flex; align-items: center; gap: 12px; }
+#sheet .top .txt { flex: 1; min-width: 0; }
+#pImg { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; flex: none; background: var(--bg); }
+#sheet h2 { margin: 0; font: 700 1.15rem/1.2 var(--font-head); }
+#sheet .price { color: var(--accent); font-weight: 600; font-size: 1.1rem; margin-top: 2px; }
+#sheet .desc { margin: 0; color: var(--muted); line-height: 1.45; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+button, .btn {
+  font: 600 0.95rem var(--font-body); min-height: 44px; padding: 0 16px; border-radius: 10px;
+  border: 1px solid var(--line); background: transparent; color: var(--fg);
+  display: inline-flex; align-items: center; justify-content: center; text-decoration: none; cursor: pointer;
+}
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#close { min-height: 36px; width: 36px; padding: 0; flex: none; align-self: flex-start; }
+.wa { font-size: 0.8rem; color: var(--muted); }
+.wa strong { color: var(--fg); font-weight: 500; user-select: all; }
+#fallback { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: 0.85rem var(--font-body); }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.chip { flex: none; background: var(--surface); }
+.chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+#msg { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 24px; color: var(--muted); z-index: 2; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<div id="stage" aria-label="Tienda en 3D: arrastra para girar, toca un producto para verlo"></div>
+<div id="msg">Tu navegador no puede mostrar la tienda en 3D. Prueba abrir el enlace en Chrome o Safari.</div>
+<div id="ui">
+  <header>
+    <h1 id="storeName">Todo en Uno</h1>
+    <p>Arrastra para girar · pellizca para acercar · toca un producto</p>
+  </header>
+  <div class="bottom">
+    <section id="sheet" hidden aria-live="polite">
+      <div class="top">
+        <img id="pImg" alt="">
+        <div class="txt">
+          <h2 id="pName"></h2>
+          <div class="price" id="pPrice"></div>
+        </div>
+        <button id="close" aria-label="Cerrar">✕</button>
+      </div>
+      <p class="desc" id="pDesc"></p>
+      <div class="row">
+        <a class="btn primary" id="waLink" href="#" target="_blank" rel="noopener">Pedir por WhatsApp</a>
+        <button id="copyBtn">Copiar pedido</button>
+      </div>
+      <input id="fallback" readonly hidden aria-label="Mensaje del pedido">
+      <div class="wa" id="waInfo"></div>
+    </section>
+    <nav class="chips" id="chips" aria-label="Productos"></nav>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ====== DATOS DE LA TIENDA (edita aquí) ======
+var STORE = {
+  nombre: "Todo en Uno",
+  whatsapp: "593991381584", // con código de país, sin + ni espacios
+  telefono: "0991381584",   // como se muestra en la ficha
+  fondo: "img/fondo.jpg", fondoAr: 1600 / 900,
+  productos: [
+    { id: "parlante", tipo: "parlante", nombre: "Parlante Bluetooth Portátil", precio: "$29", img: "img/parlante-2.jpg",
+      desc: "Parlante Bluetooth portátil con luz frontal, modelo X-728. Llévalo a todas partes." },
+    { id: "soporte", tipo: "soporte", nombre: "Soporte Magnético Multifuncional", precio: "$23", img: "img/soporte.jpg",
+      desc: "Soporte magnético para el celular, con brazo ajustable y base que se abre y se cierra girando el anillo." },
+    { id: "lampara-uv", tipo: "uv", nombre: "Lámpara UV LED para Uñas", precio: "$25", img: "img/lampara-uv.jpg",
+      desc: "Lámpara UV LED con pinza y cuello flexible para secar uñas en gel." }
+  ]
+};
+// =============================================
+
+var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+document.getElementById('storeName').textContent = STORE.nombre;
+
+var stage = document.getElementById('stage');
+var renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+} catch (e) {
+  document.getElementById('msg').style.display = 'flex';
+}
+
+if (renderer) {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  stage.appendChild(renderer.domElement);
+
+  var GOLD = 0xf7b500;
+  var scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x08080a);
+  scene.fog = new THREE.Fog(0x08080a, 22, 48);
+  var camera = new THREE.PerspectiveCamera(45, 1, 0.1, 80);
+
+  // Luces cálidas
+  scene.add(new THREE.HemisphereLight(0xfff0cf, 0x14110a, 0.6));
+  var sun = new THREE.DirectionalLight(0xfff2d6, 0.7);
+  sun.position.set(3, 7, 6);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.left = -7; sun.shadow.camera.right = 7;
+  sun.shadow.camera.top = 6; sun.shadow.camera.bottom = -4;
+  scene.add(sun);
+
+  function M(color, o) { return new THREE.MeshStandardMaterial(Object.assign({ color: color, roughness: 0.55, metalness: 0.1 }, o || {})); }
+  function mesh(geo, mat, x, y, z) { var m = new THREE.Mesh(geo, mat); m.position.set(x || 0, y || 0, z || 0); return m; }
+  var texLoader = new THREE.TextureLoader();
+
+  // Sala: piso oscuro, pared y banner de la tienda
+  var floor = mesh(new THREE.PlaneGeometry(60, 60), M(0x0c0c0f, { roughness: 0.35, metalness: 0.5 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+  var wall = mesh(new THREE.BoxGeometry(24, 16, 0.2), M(0x09090b, { roughness: 0.9 }), 0, 8, -3.6);
+  wall.receiveShadow = true; scene.add(wall);
+  var BW = 14, BH = BW / STORE.fondoAr;
+  var bannerMat = new THREE.MeshBasicMaterial({ color: 0x15130c, fog: false });
+  scene.add(mesh(new THREE.PlaneGeometry(BW, BH), bannerMat, 0, 5.6, -3.48));
+  texLoader.load(STORE.fondo, function (tex) {
+    tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+    bannerMat.map = tex; bannerMat.color.set(0xffffff); bannerMat.needsUpdate = true;
+  });
+  scene.add(mesh(new THREE.BoxGeometry(BW, 0.05, 0.05), new THREE.MeshBasicMaterial({ color: GOLD }), 0, 0.12, -3.4));
+
+  // ---- Modelos 3D de los productos ----
+  function buildParlante() {
+    var g = new THREE.Group();
+    var tire = M(0x15191b, { roughness: 0.8 }), body = M(0x23282b, { roughness: 0.45, metalness: 0.2 }), hub = M(0x3a4044, { metalness: 0.6, roughness: 0.35 });
+    [-0.5, 0.5].forEach(function (x) {
+      var w = mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.34, 40), tire, x, 0.4, 0); w.rotation.x = Math.PI / 2; g.add(w);
+      [-0.171, 0.171].forEach(function (z) {
+        var h = mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.02, 32), hub, x, 0.4, z); h.rotation.x = Math.PI / 2; g.add(h);
+        var c = mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.03, 20), M(0x6a7378, { metalness: 0.8, roughness: 0.3 }), x, 0.4, z); c.rotation.x = Math.PI / 2; g.add(c);
+      });
+    });
+    g.add(mesh(new THREE.BoxGeometry(0.95, 0.3, 0.3), body, 0, 0.42, 0));
+    var cowl = mesh(new THREE.SphereGeometry(0.5, 28, 20), body, -0.28, 0.66, 0); cowl.scale.set(0.9, 0.52, 0.55); g.add(cowl);
+    g.add(mesh(new THREE.BoxGeometry(0.5, 0.14, 0.3), body, 0.4, 0.68, 0));
+    var lampMat = new THREE.MeshBasicMaterial({ color: 0xcfe6ff });
+    var lamp = mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.14, 24), M(0x15191b), -0.64, 0.76, 0); lamp.rotation.z = Math.PI / 2; g.add(lamp);
+    var lens = mesh(new THREE.CircleGeometry(0.1, 24), lampMat, -0.715, 0.76, 0); lens.rotation.y = -Math.PI / 2; g.add(lens);
+    var glow = new THREE.PointLight(0x4f9bff, 1.1, 4); glow.position.set(-0.9, 0.8, 0); g.add(glow);
+    var under = new THREE.PointLight(0x2a6bff, 0.7, 3); under.position.set(0, 0.08, 0); g.add(under);
+    var strap = mesh(new THREE.TorusGeometry(0.16, 0.025, 8, 20, Math.PI * 1.3), M(0x111416), 0.85, 0.62, 0); strap.rotation.z = -1.1; g.add(strap);
+    g.scale.setScalar(1.1);
+    return g;
+  }
+  function buildSoporte() {
+    var g = new THREE.Group();
+    var metal = M(0x2b3036, { metalness: 0.85, roughness: 0.28 }), light = M(0x8d99a0, { metalness: 0.9, roughness: 0.25 });
+    g.add(mesh(new THREE.CylinderGeometry(0.46, 0.5, 0.06, 40), M(0x14181a), 0, 0.03, 0));
+    g.add(mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.26, 48), metal, 0, 0.19, 0));
+    var baseRing = mesh(new THREE.TorusGeometry(0.42, 0.012, 8, 48), light, 0, 0.19, 0); baseRing.rotation.x = Math.PI / 2; g.add(baseRing);
+    g.add(mesh(new THREE.CylinderGeometry(0.4, 0.42, 0.06, 48), M(0x181c1f, { metalness: 0.7, roughness: 0.3 }), 0, 0.35, 0));
+    g.add(mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.02, 32), M(0x252a2e), 0, 0.385, 0));
+    var hinge = mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.2, 20), metal, 0.12, 0.5, 0); hinge.rotation.x = Math.PI / 2; g.add(hinge);
+    var arm = mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.78, 20), light, 0.24, 0.9, 0); arm.rotation.z = -0.3; g.add(arm);
+    var head = new THREE.Group(); head.position.set(0.37, 1.3, 0); head.rotation.x = 1.3;
+    head.add(mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.06, 48), metal, 0, 0, 0));
+    var ring = mesh(new THREE.TorusGeometry(0.22, 0.018, 10, 40), M(0xbfc9ce, { metalness: 0.9, roughness: 0.2 }), 0, 0.035, 0); ring.rotation.x = Math.PI / 2; head.add(ring);
+    head.add(mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.01, 32), M(0x1b1f22, { metalness: 0.6 }), 0, 0.034, 0));
+    var spark = new THREE.PointLight(0x3a7bff, 0.9, 2.5); spark.position.set(0.15, 0.25, 0.2); head.add(spark);
+    g.add(head);
+    g.scale.setScalar(1.05);
+    return g;
+  }
+  function buildUV() {
+    var g = new THREE.Group();
+    var white = M(0xf1f3f4, { roughness: 0.35 });
+    g.add(mesh(new THREE.BoxGeometry(0.55, 0.06, 0.4), white, 0, 0.03, 0));
+    var clip = mesh(new THREE.BoxGeometry(0.5, 0.12, 0.36), white, 0, 0.2, 0); clip.rotation.z = 0.28; g.add(clip);
+    g.add(mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.14, 20), white, -0.12, 0.3, 0));
+    var curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.12, 0.3, 0), new THREE.Vector3(-0.2, 0.75, 0), new THREE.Vector3(-0.12, 1.15, 0),
+      new THREE.Vector3(0.1, 1.38, 0), new THREE.Vector3(0.38, 1.3, 0)
+    ]);
+    g.add(mesh(new THREE.TubeGeometry(curve, 40, 0.035, 10, false), white, 0, 0, 0));
+    var head = new THREE.Group(); head.position.set(0.4, 1.3, 0); head.rotation.z = 0.5;
+    head.add(mesh(new THREE.CylinderGeometry(0.1, 0.19, 0.3, 28), white, 0, 0, 0));
+    var led = mesh(new THREE.CircleGeometry(0.16, 28), new THREE.MeshBasicMaterial({ color: 0xe9a6ff }), 0, -0.152, 0); led.rotation.x = Math.PI / 2; head.add(led);
+    var rim = mesh(new THREE.TorusGeometry(0.17, 0.012, 8, 28), M(0xcfd6da, { metalness: 0.9, roughness: 0.2 }), 0, -0.15, 0); rim.rotation.x = Math.PI / 2; head.add(rim);
+    var beam = mesh(new THREE.ConeGeometry(0.34, 0.9, 28, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xc04dff, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false }), 0, -0.6, 0);
+    head.add(beam);
+    var pl = new THREE.PointLight(0xc04dff, 1.0, 4); pl.position.set(0, -0.5, 0.05); head.add(pl);
+    g.add(head);
+    g.userData.beam = beam;
+    return g;
+  }
+
+  // Etiqueta flotante con nombre y precio
+  function makeTag(nombre, precio) {
+    var c = document.createElement('canvas'); c.width = 512; c.height = 200;
+    var x = c.getContext('2d');
+    x.fillStyle = 'rgba(10,9,6,0.92)'; x.strokeStyle = '#f7b500'; x.lineWidth = 6;
+    var r = 28, w = 512, h = 200;
+    x.beginPath(); x.moveTo(r, 3); x.arcTo(w - 3, 3, w - 3, h - 3, r); x.arcTo(w - 3, h - 3, 3, h - 3, r); x.arcTo(3, h - 3, 3, 3, r); x.arcTo(3, 3, w - 3, 3, r); x.closePath();
+    x.fill(); x.stroke();
+    x.textAlign = 'center';
+    var size = 34;
+    do { x.font = '600 ' + size + 'px sans-serif'; size -= 2; } while (x.measureText(nombre).width > 440 && size > 16);
+    x.fillStyle = '#f4efe3'; x.fillText(nombre, 256, 70);
+    x.font = '700 84px sans-serif'; x.fillStyle = '#f7b500'; x.fillText(precio, 256, 158);
+    var tex = new THREE.CanvasTexture(c); tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+    var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, fog: false }));
+    s.scale.set(1.9, 0.74, 1);
+    return s;
+  }
+
+  var builders = { parlante: buildParlante, soporte: buildSoporte, uv: buildUV };
+  var slots = [-2.8, 0, 2.8];
+  var items = [];
+  STORE.productos.forEach(function (p, i) {
+    var x = slots[i % slots.length];
+    var holder = new THREE.Group(); holder.position.set(x, 0, 0);
+    holder.add(mesh(new THREE.CylinderGeometry(0.85, 0.9, 0.25, 48), M(0x141418, { roughness: 0.3, metalness: 0.6 }), 0, 0.125, 0));
+    var ring = mesh(new THREE.TorusGeometry(0.86, 0.014, 8, 64), new THREE.MeshBasicMaterial({ color: GOLD }), 0, 0.255, 0);
+    ring.rotation.x = Math.PI / 2; holder.add(ring);
+    var model = (builders[p.tipo] || buildParlante)();
+    model.position.y = 0.25; holder.add(model);
+    holder.traverse(function (o) { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    var spot = new THREE.SpotLight(0xffe2a0, 1.2, 14, 0.5, 0.7);
+    spot.position.set(x, 5, 1.5); spot.target = holder; scene.add(spot);
+    holder.userData.pid = p.id;
+    scene.add(holder);
+    var tag = makeTag(p.nombre, p.precio);
+    tag.position.set(x, 2.4, 0.3); scene.add(tag);
+    items.push({ p: p, holder: holder, model: model, x: x, tag: tag });
+  });
+
+  // Destellos dorados
+  var N = 160, pos = new Float32Array(N * 3);
+  for (var k = 0; k < N; k++) { pos[k * 3] = (Math.random() - 0.5) * 16; pos[k * 3 + 1] = Math.random() * 9; pos[k * 3 + 2] = -3 + Math.random() * 7; }
+  var sparkGeo = new THREE.BufferGeometry(); sparkGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  scene.add(new THREE.Points(sparkGeo, new THREE.PointsMaterial({ color: 0xffc933, size: 0.07, transparent: true, opacity: 0.8, depthWrite: false })));
+
+  // Cámara orbital
+  var HOME_Y = 2.8;
+  var theta = 0, phi = 1.36;
+  var target = new THREE.Vector3(0, HOME_Y, 0), goalTarget = target.clone();
+  var radius = 12, goalRadius = 12, baseRadius = 12;
+  var selected = null;
+  function fitRadius() {
+    var a = stage.clientWidth / Math.max(1, stage.clientHeight);
+    baseRadius = Math.min(22, Math.max(11, 4.8 / (0.414 * a)));
+    if (!selected) goalRadius = baseRadius;
+  }
+  function resize() {
+    var w = stage.clientWidth, h = stage.clientHeight;
+    renderer.setSize(w, h);
+    camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix();
+    fitRadius();
+  }
+  window.addEventListener('resize', resize);
+  resize(); radius = goalRadius = baseRadius;
+
+  // Entrada: arrastrar, pellizcar, tocar
+  var ptrs = {}, down = null, pinch = 0;
+  var ray = new THREE.Raycaster(), v2 = new THREE.Vector2();
+  function pcount() { return Object.keys(ptrs).length; }
+  function pdist() { var k = Object.keys(ptrs); if (k.length < 2) return 0; var a = ptrs[k[0]], b = ptrs[k[1]]; return Math.hypot(a.x - b.x, a.y - b.y); }
+  function clampR(r) { return Math.max(3, Math.min(24, r)); }
+  stage.addEventListener('pointerdown', function (e) {
+    stage.setPointerCapture(e.pointerId);
+    ptrs[e.pointerId] = { x: e.clientX, y: e.clientY };
+    if (pcount() === 1) down = { x: e.clientX, y: e.clientY, t: performance.now() };
+    else { down = null; pinch = pdist(); }
+    stage.style.cursor = 'grabbing';
+  });
+  stage.addEventListener('pointermove', function (e) {
+    var p = ptrs[e.pointerId]; if (!p) return;
+    var dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    if (pcount() === 1) {
+      theta = Math.max(-1.3, Math.min(1.3, theta - dx * 0.006));
+      phi = Math.max(0.5, Math.min(1.5, phi - dy * 0.005));
+    } else {
+      var d = pdist(); if (pinch && d) { goalRadius = clampR(goalRadius * (pinch / d)); } pinch = d;
+    }
+  });
+  function endPtr(e) {
+    var had = ptrs[e.pointerId]; delete ptrs[e.pointerId];
+    stage.style.cursor = 'grab';
+    if (had && down && pcount() === 0 && e.type === 'pointerup') {
+      var moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+      if (moved < 6 && performance.now() - down.t < 600) pick(e.clientX, e.clientY);
+    }
+    if (pcount() < 2) pinch = 0;
+    if (pcount() === 0) down = null;
+  }
+  stage.addEventListener('pointerup', endPtr);
+  stage.addEventListener('pointercancel', endPtr);
+  stage.addEventListener('wheel', function (e) { e.preventDefault(); goalRadius = clampR(goalRadius * (1 + e.deltaY * 0.001)); }, { passive: false });
+
+  function pick(cx, cy) {
+    var r = stage.getBoundingClientRect();
+    v2.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(v2, camera);
+    var hits = ray.intersectObjects(items.map(function (i) { return i.holder; }), true);
+    if (hits.length) {
+      var o = hits[0].object;
+      while (o && !o.userData.pid) o = o.parent;
+      if (o) select(o.userData.pid);
+    }
+  }
+
+  // Ficha de producto
+  var sheet = document.getElementById('sheet');
+  var chipsEl = document.getElementById('chips');
+  var chips = {};
+  STORE.productos.forEach(function (p) {
+    var b = document.createElement('button');
+    b.className = 'chip'; b.textContent = p.nombre + ' · ' + p.precio; b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', function () { select(p.id); });
+    chipsEl.appendChild(b); chips[p.id] = b;
+  });
+  function waNumber() { return (STORE.whatsapp || '').replace(/\D/g, ''); }
+  function mensaje(p) { return 'Hola, quiero pedir: ' + p.nombre + ' (' + p.precio + '). ¿Está disponible?'; }
+  function select(id) {
+    var it = items.filter(function (i) { return i.p.id === id; })[0]; if (!it) return;
+    selected = it;
+    goalTarget.set(it.x, 1.1, 0); goalRadius = clampR(Math.min(baseRadius, 4.8));
+    Object.keys(chips).forEach(function (k) { chips[k].setAttribute('aria-pressed', String(k === id)); });
+    document.getElementById('pName').textContent = it.p.nombre;
+    document.getElementById('pPrice').textContent = it.p.precio;
+    document.getElementById('pDesc').textContent = it.p.desc;
+    var img = document.getElementById('pImg'); img.src = it.p.img; img.alt = it.p.nombre;
+    var n = waNumber();
+    document.getElementById('waLink').href = 'https://wa.me/' + n + '?text=' + encodeURIComponent(mensaje(it.p));
+    document.getElementById('waInfo').innerHTML = n ? 'WhatsApp: <strong></strong>' : 'Aquí irá tu número de WhatsApp.';
+    if (n) document.querySelector('#waInfo strong').textContent = STORE.telefono || ('+' + n);
+    document.getElementById('fallback').hidden = true;
+    document.getElementById('copyBtn').textContent = 'Copiar pedido';
+    sheet.hidden = false;
+  }
+  function deselect() {
+    selected = null; goalTarget.set(0, HOME_Y, 0); goalRadius = baseRadius;
+    Object.keys(chips).forEach(function (k) { chips[k].setAttribute('aria-pressed', 'false'); });
+    sheet.hidden = true;
+  }
+  document.getElementById('close').addEventListener('click', deselect);
+  document.getElementById('copyBtn').addEventListener('click', function () {
+    if (!selected) return;
+    var txt = mensaje(selected.p), btn = this, fb = document.getElementById('fallback');
+    function manual() { fb.value = txt; fb.hidden = false; fb.focus(); fb.select(); }
+    try {
+      navigator.clipboard.writeText(txt).then(function () { btn.textContent = 'Copiado'; }, manual);
+    } catch (e) { manual(); }
+  });
+
+  // Animación
+  var clock = new THREE.Clock();
+  function frame() {
+    var dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+    target.lerp(goalTarget, 0.08);
+    radius += (goalRadius - radius) * 0.08;
+    camera.position.set(
+      target.x + radius * Math.sin(phi) * Math.sin(theta),
+      target.y + radius * Math.cos(phi),
+      target.z + radius * Math.sin(phi) * Math.cos(theta)
+    );
+    camera.lookAt(target);
+    if (!reduced) {
+      items.forEach(function (it) {
+        it.model.rotation.y = Math.sin(t * ((selected === it) ? 0.9 : 0.4) + it.x) * 0.7;
+        it.tag.position.y = 2.4 + Math.sin(t * 1.4 + it.x) * 0.05;
+        if (it.model.userData.beam) it.model.userData.beam.material.opacity = 0.2 + Math.sin(t * 3) * 0.04;
+      });
+      var a = sparkGeo.attributes.position;
+      for (var j = 0; j < N; j++) { var y = a.getY(j) + dt * 0.18; a.setY(j, y > 9 ? 0 : y); }
+      a.needsUpdate = true;
+    }
+    renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+  }
+  frame();
+}
+</script>
+
+</body>
+</html>
